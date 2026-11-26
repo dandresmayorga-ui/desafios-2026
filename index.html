@@ -857,21 +857,39 @@
     font-family: 'Inter', sans-serif;
   }
   .tooltip-divider { height: 1px; background: rgba(255,255,255,0.07); margin: 10px 0; }
-  .tooltip-hitos { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .tooltip-hitos { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+  /* Cada hito: cabecera (mes + avance) y la actividad debajo, a todo el ancho */
   .tooltip-hito {
-    display: grid; grid-template-columns: 58px 1fr auto; gap: 8px;
-    align-items: center; font-size: 11px; line-height: 1.35;
+    display: grid; grid-template-columns: 1fr auto; column-gap: 8px; row-gap: 4px;
+    align-items: center; font-size: 11px; line-height: 1.45;
+    padding-left: 10px; border-left: 2px solid rgba(0,242,255,0.25);
   }
   .tooltip-hito-mes {
     font-family: 'Space Grotesk', sans-serif; font-weight: 700;
     color: var(--accent); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+    white-space: nowrap; grid-row: 1; grid-column: 1;
   }
-  .tooltip-hito-act { color: #c9d1d9; font-size: 11px; }
+  .tooltip-hito > .tooltip-hito-av { grid-row: 1; grid-column: 2; justify-self: end; }
+  .tooltip-hito-act { grid-row: 2; grid-column: 1 / -1; color: #c9d1d9; font-size: 11px; overflow-wrap: anywhere; }
   .tooltip-hito-av {
     font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 10px;
     padding: 2px 6px; border-radius: 3px; border: 1px solid;
     white-space: nowrap; min-width: 40px; text-align: center;
   }
+
+  /* Tooltip de detalle de desafío: nunca sale de la pantalla y permite scroll */
+  #tooltipBox {
+    width: 420px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0,242,255,0.3) transparent;
+  }
+  #tooltipBox::-webkit-scrollbar { width: 5px; }
+  #tooltipBox::-webkit-scrollbar-thumb { background: rgba(0,242,255,0.3); border-radius: 3px; }
 
   /* Tooltip Mini — para microcontextos (marcadores, iconos, badges) */
   .tooltip-mini {
@@ -2862,23 +2880,53 @@ function showTooltip(e, codigo) {
       </div>`;
     }).join('');
   }
-  positionTooltip(e);
+  clearTimeout(tooltipHideTimer);
+  tooltipBox.scrollTop = 0;
   tooltipBox.classList.add('visible');
+  positionTooltip(e);
 }
 
+// Posiciona el tooltip junto al elemento que lo abrió, usando su tamaño real
+// y manteniéndolo siempre dentro de la ventana.
 function positionTooltip(e) {
-  const TW = 380, TH = 360, PAD = 12;
-  let x = e.clientX + PAD;
-  let y = e.clientY + PAD;
-  if (x + TW > window.innerWidth  - PAD) x = e.clientX - TW - PAD;
-  if (y + TH > window.innerHeight - PAD) y = e.clientY - TH - PAD;
+  const PAD = 12, GAP = 8;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const trg = (e.currentTarget && e.currentTarget.getBoundingClientRect)
+    ? e.currentTarget.getBoundingClientRect()
+    : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY };
+  const tw = tooltipBox.offsetWidth, th = tooltipBox.offsetHeight;
+
+  let x, y;
+  const espacioAbajo = vh - trg.bottom - GAP - PAD;
+  const espacioArriba = trg.top - GAP - PAD;
+  if (th <= espacioAbajo) {
+    // Cabe debajo del elemento
+    y = trg.bottom + GAP;
+    x = Math.min(e.clientX, trg.right) - 20;
+  } else if (th <= espacioArriba) {
+    // Cabe encima del elemento
+    y = trg.top - GAP - th;
+    x = Math.min(e.clientX, trg.right) - 20;
+  } else {
+    // Muy alto: se muestra al costado, ocupando el alto disponible
+    y = Math.max(PAD, Math.min(e.clientY - th / 2, vh - th - PAD));
+    x = (e.clientX + 24 + tw <= vw - PAD) ? e.clientX + 24 : e.clientX - 24 - tw;
+  }
+  x = Math.max(PAD, Math.min(x, vw - tw - PAD));
+  y = Math.max(PAD, Math.min(y, vh - th - PAD));
   tooltipBox.style.left = x + 'px';
   tooltipBox.style.top  = y + 'px';
 }
 
+// Cierre con pequeña demora para poder pasar el mouse al tooltip y hacer scroll
+let tooltipHideTimer = null;
 function hideTooltip() {
-  tooltipBox.classList.remove('visible');
+  clearTimeout(tooltipHideTimer);
+  tooltipHideTimer = setTimeout(() => tooltipBox.classList.remove('visible'), 180);
 }
+tooltipBox.addEventListener('mouseenter', () => clearTimeout(tooltipHideTimer));
+tooltipBox.addEventListener('mouseleave', hideTooltip);
+window.addEventListener('scroll', () => tooltipBox.classList.remove('visible'), { passive: true });
 
 // ── Tooltip Mini (microcontextos) ──
 const tooltipMini       = document.getElementById('tooltipMini');
@@ -2973,9 +3021,6 @@ function positionProjectsTooltip(e) {
   tooltipProjects.style.top  = y + 'px';
 }
 
-document.addEventListener('mousemove', e => {
-  if (tooltipBox.classList.contains('visible')) positionTooltip(e);
-});
 document.addEventListener('mousemove', e => {
   if (tooltipMini.classList.contains('visible')) positionMiniTooltip(e);
 });
